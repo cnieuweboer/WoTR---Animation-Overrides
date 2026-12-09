@@ -1,0 +1,6 @@
+/build/
+*.dll
+*.pdb
+*.cache
+Settings.xml
+*.zip

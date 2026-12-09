@@ -1,0 +1,46 @@
+using System;using System.IO;using System.Reflection;using System.Reflection.Emit;using System.Linq;using System.Collections.Generic;using HarmonyLib;
+using Human=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman;
+using Speed=Code.Visual.Animation.WalkSpeedType;
+class Test{
+ static int Main(string[] args){
+ AppDomain.CurrentDomain.AssemblyResolve+=(s,e)=>{var n=new AssemblyName(e.Name).Name+".dll";var f=args.Select(x=>Path.Combine(x,n)).FirstOrDefault(File.Exists);return f==null?null:Assembly.Load(File.ReadAllBytes(f));};
+ try{Run();return 0;}catch(Exception e){Console.WriteLine(e);return 1;}}
+ static void Run(){
+ var t=typeof(CassiaWalkDirect.Main);
+ var ser=new System.Xml.Serialization.XmlSerializer(typeof(CassiaWalkDirect.Settings));
+ var s=(CassiaWalkDirect.Settings)ser.Deserialize(new StringReader("<Settings><UseCassiaWalk>true</UseCassiaWalk><UseCassiaRun>true</UseCassiaRun><UseCassiaIdle>true</UseCassiaIdle><UseCassiaVariants>true</UseCassiaVariants></Settings>"));
+ var hero=s.Find("campaign","hero",true,false);
+ if(hero==null||hero.Code()!=170)throw new Exception("old preferences");
+ if(s.Find("campaign","other",false,false)!=null)throw new Exception("leak");
+ var other=s.Find("campaign","other",false,true);other.Combat=CassiaWalkDirect.Style.BladeDancer;
+ var separate=s.Find("other campaign","other",false,true);
+ if(separate.Code()!=0)throw new Exception("campaign leak");
+ hero.Walk=hero.Run=hero.Standing=hero.Timed=CassiaWalkDirect.Style.Default;
+ var stream=new MemoryStream();ser.Serialize(stream,s);stream.Position=0;
+ var x=(CassiaWalkDirect.Settings)ser.Deserialize(stream);
+ if(x.Find("campaign","hero",true,false).Code()!=0||x.Find("campaign","other",false,false).Code()!=768)throw new Exception("roundtrip");
+ var codes=new HashSet<int>();
+ for(int w=0;w<3;w++)for(int r=0;r<3;r++)for(int i=0;i<3;i++)for(int v=0;v<4;v++)foreach(int c in new[]{0,1,3}){
+  var p=new CassiaWalkDirect.Profile{Walk=(CassiaWalkDirect.Style)w,Run=(CassiaWalkDirect.Style)r,Standing=(CassiaWalkDirect.Style)i,Timed=(CassiaWalkDirect.Style)v,Combat=(CassiaWalkDirect.Style)c};
+  if(!codes.Add(p.Code()))throw new Exception("collision");
+ }
+ Console.WriteLine("Legacy migration, per-character isolation, campaign isolation, explicit Default persistence and "+codes.Count+" distinct profile combinations passed.");
+ var h=new Harmony("offline.check");
+ var manager=typeof(Kingmaker.Visual.Animation.Kingmaker.UnitAnimationManager);
+ var kind=typeof(Kingmaker.Visual.Animation.Kingmaker.UnitAnimationType);
+ h.Patch(AccessTools.DeclaredMethod(manager,"GetAction",new[]{kind}),postfix:new HarmonyMethod(t,"ActionFor"));
+ var variant=AccessTools.DeclaredMethod(typeof(Kingmaker.Visual.Animation.Kingmaker.Actions.UnitAnimationActionVariantIdle),"OnStart");
+ h.Patch(variant,transpiler:new HarmonyMethod(t,"InjectVariants"));
+ var code=PatchProcessor.GetCurrentInstructions(variant);
+ int pos=code.FindIndex(i=>i.Calls(AccessTools.Method(t,"Variants")));
+ if(pos<1||code[pos-2].labels.Count==0)throw new Exception("branch target");
+ foreach(string name in new[]{"OnUpdate","SelectClip","UpdateCurrentClips"}){
+  var m=AccessTools.DeclaredMethod(typeof(Human),name);
+  h.Patch(m,transpiler:new HarmonyMethod(t,"InjectCombat"));
+  if(name!="UpdateCurrentClips")h.Patch(m,transpiler:new HarmonyMethod(t,"Inject"),postfix:name=="SelectClip"?new HarmonyMethod(t,"ApplyStanding"):null);
+  var patched=PatchProcessor.GetCurrentInstructions(m);
+  Console.WriteLine(name+" combat redirects "+patched.Count(i=>i.Calls(AccessTools.Method(t,"CombatSource")))+", gait redirects "+patched.Count(i=>i.Calls(AccessTools.Method(t,"Choose"))));
+ }
+ Console.WriteLine("All Harmony hooks installed in offline process.");
+ }}
+
