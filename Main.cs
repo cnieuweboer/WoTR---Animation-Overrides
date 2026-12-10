@@ -23,11 +23,12 @@ using Variant=Kingmaker.Visual.Animation.Kingmaker.Actions.UnitAnimationActionVa
 
 
 namespace CassiaWalkDirect {
- public enum Style { Default,Basic,Cassia,BladeDancer }
+ public enum Style { Default,Basic,Cassia,BladeDancer,Aeldari }
  public sealed class Profile {
   public string Campaign,Unit;
   public Style Walk,Run,Standing,Timed,Combat;
-  public int Code(){return (int)Walk+4*(int)Run+16*(int)Standing+64*(int)Timed+256*(int)Combat;}
+  public bool StandardRunSpeed;
+  public int Code(){return (int)Walk+8*(int)Run+64*(int)Standing+512*(int)Timed+4096*(int)Combat+(StandardRunSpeed?32768:0);}
  }
  public sealed class Settings:UnityModManager.ModSettings {
   // Earlier versions stored global Rogue Trader preferences. Use those as
@@ -70,6 +71,7 @@ namespace CassiaWalkDirect {
     if(reset==null||micro==null)throw new MissingMemberException("Animation manager layout changed");
     h.Patch(AccessTools.DeclaredMethod(typeof(Manager),"GetAction",new[]{typeof(Kind)}),postfix:new HarmonyMethod(typeof(Main),"ActionFor"));
     h.Patch(AccessTools.DeclaredMethod(typeof(Variant),"OnStart"),transpiler:new HarmonyMethod(typeof(Main),"InjectVariants"));
+    h.Patch(AccessTools.DeclaredMethod(typeof(Human),"GetMovementSpeed"),transpiler:new HarmonyMethod(typeof(Main),"InjectSpeed"));
     var gait=new HarmonyMethod(typeof(Main),"Inject");
     var combat=new HarmonyMethod(typeof(Main),"InjectCombat");
     foreach(var name in new[]{"OnUpdate","SelectClip","UpdateCurrentClips"}){
@@ -135,6 +137,29 @@ namespace CassiaWalkDirect {
    }
    if(hits!=1)throw new InvalidOperationException("Unexpected variant idle selection");
   }
+  // Load the shared assets directly, even before either companion joins.
+  static AnimationSet eldar,femaleStandard;
+  static AnimationSet Resolve(ref AnimationSet cache,string bundleName,string guid,string expected){
+   if(cache)return cache;
+   var set=Resources.FindObjectsOfTypeAll<AnimationSet>().FirstOrDefault(x=>x.name==expected);
+   if(!set){
+    var b=BundlesLoadService.Instance.RequestBundle(bundleName);
+    set=b?b.LoadAsset<AnimationSet>(guid):null;
+   }
+   if(!set||set.name!=expected||!(set.GetAction(Kind.LocoMotion) is Human))
+    throw new InvalidOperationException("Cannot resolve "+expected);
+   entry.Logger.Log("Resolved "+expected);
+   return cache=set;
+  }
+  static AnimationSet Eldar(){
+   return Resolve(ref eldar,"generic_objects_corpses.worldart","9f3fae79ad488f547ad1ce9df1e1a470","Eldar_AnimationSet");
+  }
+  static Human EldarMotion(){
+   return (Human)Eldar().GetAction(Kind.LocoMotion);
+  }
+  static AnimationSet FemaleStandard(){
+   return Resolve(ref femaleStandard,"435225b203dcbce45951f269a7f941c5.unit","186746a6bd0cbbc4b9d5c6daef3785f7","Human_Female_AnimationSet");
+  }
   static AnimationSet Blade(bool female){
    var set=female?femaleBlade:maleBlade;
    if(set)return set;
@@ -149,9 +174,11 @@ namespace CassiaWalkDirect {
   }
   static List<AnimationClipWrapper> Timed(Style style,AnimationSet basic){
    if(style==Style.Default)return null;
-   if(style==Style.Basic){
-    var action=basic.GetAction(Kind.VariantIdle) as Variant;
-    return action && action.ClipWrappers!=null?action.ClipWrappers.Where(Valid).ToList():new List<AnimationClipWrapper>();
+   if(style==Style.Basic||style==Style.Aeldari){
+    var action=(style==Style.Aeldari?Eldar():basic).GetAction(Kind.VariantIdle) as Variant;
+    var clips=action && action.ClipWrappers!=null?action.ClipWrappers.Where(Valid).ToList():new List<AnimationClipWrapper>();
+    if(style==Style.Aeldari&&clips.Count==0)throw new InvalidOperationException("Missing Aeldari occasional idles");
+    return clips;
    }
    if(style==Style.Cassia){
     const string p="Cassia_NonCombat_VariantIdle_v";
@@ -169,6 +196,7 @@ namespace CassiaWalkDirect {
    return knives;
   }
   static Layer Gait(Style s,bool running,Layer native,Layer basic){
+   if(s==Style.Aeldari)return running?EldarMotion().NonCombatWalk.Run:EldarMotion().NonCombatWalk.Walking;
    if(s==Style.Basic)return basic;
    if(s!=Style.Cassia)return native;
    if(running){if(!Ready(run))run=LoadRun();return run;}
@@ -179,6 +207,7 @@ namespace CassiaWalkDirect {
     if(!Valid(idle))idle=Clip("7cbf0f1579aba684b99cf769f1600561",Prefix+"Idle_NonCombat");
     return idle;
    }
+   if(s==Style.Aeldari)return EldarMotion().NonCombatIdle;
    if(s!=Style.Basic)return native.NonCombatIdle;
    if(!female)return basic.NonCombatIdle;
    if(!Valid(femaleIdle))femaleIdle=Clip("3258f0787e89f35489fc71497ad569e3","Female_1H_Freehands_MHA_LoMo_Idle_NonCombat");
@@ -187,6 +216,7 @@ namespace CassiaWalkDirect {
   sealed class Live {
    public string campaign,id;
    public int code;
+   public bool standardRunSpeed;
    public AnimationSet source,combat;
    public Human combatMotion;
    public Layer walking,running;
@@ -200,10 +230,10 @@ namespace CassiaWalkDirect {
    var native=source.GetAction(Kind.LocoMotion) as Human;
    var standard=basic.GetAction(Kind.LocoMotion) as Human;
    if(!native||!standard)throw new InvalidOperationException("Requires human locomotion.");
-   var combat=p.Combat==Style.Basic?basic:p.Combat==Style.BladeDancer?Blade(female):null;
+   var combat=p.Combat==Style.Aeldari?Eldar():p.Combat==Style.Basic?(female?FemaleStandard():basic):p.Combat==Style.BladeDancer?Blade(female):null;
    var basis=combat?combat.GetAction(Kind.LocoMotion) as Human:native;
    if(!basis)throw new InvalidOperationException("Missing combat locomotion");
-   var result=new Live{campaign=p.Campaign,id=p.Unit,code=p.Code(),source=source,combat=combat,timed=Timed(p.Timed,basic)};
+   var result=new Live{campaign=p.Campaign,id=p.Unit,code=p.Code(),standardRunSpeed=p.StandardRunSpeed,source=source,combat=combat,timed=Timed(p.Timed,basic)};
    result.combatMotion=combat?basis:null;
    // A null override always passes through the game's current choice.
    result.walking=Gait(p.Walk,false,null,standard.NonCombatWalk.Walking);
@@ -221,6 +251,36 @@ namespace CassiaWalkDirect {
    var s=For(handle);
    if(s==null||handle.Manager.IsInCombat)return normal;
    return (gait==Speed.Walk?s.walking:s.running)??normal;
+  }
+  // Only the steady movement branch reads Layer.Speed here. The separate
+  // acceleration and stopping paths retain the original curves and timing.
+  static IEnumerable<CodeInstruction> InjectSpeed(IEnumerable<CodeInstruction> instructions,MethodBase original){
+   var args=original.GetParameters();
+   if(!original.IsStatic||args.Length!=3||args[1].ParameterType!=typeof(UnitAnimationActionHandle)||args[2].ParameterType!=typeof(Layer))
+    throw new InvalidOperationException("Unexpected movement speed method");
+   var combat=AccessTools.Field(args[0].ParameterType,"InCombat");
+   if(combat==null||combat.FieldType!=typeof(bool))throw new MissingFieldException("InCombat");
+   var field=AccessTools.Field(typeof(Layer),"Speed");
+   int count=0;
+   foreach(var i in instructions){
+    yield return i;
+    if(!i.LoadsField(field))continue;
+    count++;
+    yield return new CodeInstruction(OpCodes.Ldarg_1);
+    yield return new CodeInstruction(OpCodes.Ldarg_0);
+    yield return new CodeInstruction(OpCodes.Ldfld,combat);
+    yield return new CodeInstruction(OpCodes.Call,AccessTools.Method(typeof(Main),"RunSpeed"));
+   }
+   if(count!=1)throw new InvalidOperationException("Expected one steady movement speed read");
+  }
+  static float RunSpeed(float original,UnitAnimationActionHandle handle,bool combat){
+   var s=For(handle);
+   if(s==null)return original;
+   var m=handle.Manager;
+   return SelectSpeed(original,m.WalkSpeedType,combat||m.IsInCombat,s.standardRunSpeed);
+  }
+  static float SelectSpeed(float original,Speed gait,bool combat,bool standard){
+   return standard&&!combat&&gait==Speed.Run?7f:original;
   }
   static void ApplyStanding(Human __instance,UnitAnimationActionHandle __0,ref AnimationClipWrapper __result){
    if(!__result||__result!=__instance.NonCombatIdle)return;
@@ -367,14 +427,15 @@ namespace CassiaWalkDirect {
   }
   static int filter;
   static readonly string[] filters={"Party","All companions"};
-  static readonly string[] labels={"Default","Basic","Cassia","Blade Dancer"};
+  static readonly string[] labels={"Default","Basic","Cassia","Blade Dancer","Aeldari"};
+  static readonly string[] speedLabels={"Animation","Standard (7)"};
   static Style Row(string title,Style value,int mask){
    GUILayout.BeginHorizontal();
    GUILayout.Label(title,GUILayout.Width(155));
-   for(int i=0;i<4;i++){
+   for(int i=0;i<labels.Length;i++){
     bool allowed=(mask&(1<<i))!=0;
     bool previous=GUI.enabled;GUI.enabled=previous&&allowed;
-    if(GUILayout.Toggle(allowed&&(int)value==i,allowed?labels[i]:"-","Button",GUILayout.Width(118))&&allowed)value=(Style)i;
+    if(GUILayout.Toggle(allowed&&(int)value==i,allowed?labels[i]:"-","Button",GUILayout.Width(105))&&allowed)value=(Style)i;
     GUI.enabled=previous;
    }
    GUILayout.EndHorizontal();return value;
@@ -393,13 +454,15 @@ namespace CassiaWalkDirect {
    int before=p.Code();
    GUILayout.Space(10);
    string notice;if(notices.TryGetValue(selected,out notice))GUILayout.Label(notice);
-   p.Walk=Row("Walk",p.Walk,7);
-   p.Run=Row("Run",p.Run,7);
-   p.Standing=Row("Standing idle",p.Standing,7);
-   p.Timed=Row("Occasional idles",p.Timed,15);
-   p.Combat=Row("Combat",p.Combat,11);
+   p.Walk=Row("Walk",p.Walk,23);
+   p.Run=Row("Run",p.Run,23);
+   GUILayout.BeginHorizontal();
+   GUILayout.Label("Run speed",GUILayout.Width(155));
+   p.StandardRunSpeed=GUILayout.SelectionGrid(p.StandardRunSpeed?1:0,speedLabels,2,GUILayout.Width(214))==1;
+   GUILayout.EndHorizontal();
+   p.Standing=Row("Standing idle",p.Standing,23);
+   p.Timed=Row("Occasional idles",p.Timed,31);
+   p.Combat=Row("Combat",p.Combat,27);
    if(before!=p.Code()){settings.Save(mod);retry.Remove(selected);next=0;}
   }
  } }
-
-

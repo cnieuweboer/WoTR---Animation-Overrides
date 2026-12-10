@@ -1,16 +1,22 @@
 # Animation Overrides
 
-A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.0.0 was built for game version 1.7.0.2260.
+A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.2.0 was built for game version 1.7.0.2260.
 
 Choose animations separately for each character and campaign. Open **Ctrl+F10**, select **Animation Overrides**, then choose a character.
 
 | Category | Available choices |
 | --- | --- |
-| Walk, run and standing idle | Default, Basic, Cassia |
-| Occasional idles | Default, Basic, Cassia, Blade Dancer |
-| Combat | Default, Basic, Blade Dancer |
+| Walk, run and standing idle | Default, Basic, Cassia, Aeldari |
+| Run speed | Animation, Standard (7) |
+| Occasional idles | Default, Basic, Cassia, Blade Dancer, Aeldari |
+| Combat | Default, Basic, Blade Dancer, Aeldari |
 
-Default leaves that category under game control. Basic explicitly selects standard human animations. Cassia does not need to be recruited.
+Run speed is saved per character. Animation follows the selected run, including
+the native run when Default is selected. Standard (7) sets steady noncombat
+running to 7 m/s. Walking, sprinting, combat, starts and stops are unchanged.
+The animation plays at its original rate, so foot sliding is possible.
+
+Default leaves that category under game control. Basic explicitly selects standard human animations. Aeldari uses the shared Yrliet and Marazhai set. No source companion needs to be recruited. Poses can vary with character proportions.
 
 ## Install
 

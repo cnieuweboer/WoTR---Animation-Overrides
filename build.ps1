@@ -53,4 +53,3 @@ try {
     } finally { $stream.Dispose() }
     Write-Output $zip
 } finally { Pop-Location }
-
