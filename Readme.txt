@@ -1,4 +1,4 @@
-Animation Overrides 2.2.2
+Animation Overrides 2.3.1
 Warhammer 40,000 Rogue Trader 1.7.0.2260
 
 Install the ZIP with ModFinder RT while the game is closed. For manual
@@ -10,32 +10,35 @@ Open Ctrl+F10, then Animation Overrides. Select Party or All companions
 and choose a character. Settings save separately by campaign and character.
 You can configure a companion before they return to the active party.
 
-Aeldari combat automatically switches to Basic while either hand uses a
+Aeldari combat automatically switches to Human while either hand uses a
 one-handed or two-handed hammer animation style. Switching away restores
 Aeldari combat. Your selected style stays saved.
 
 Blade Dancer and Aeldari combat use standard human attack animations for
 Zealous Throw and Shattering, including their dual-wield variants.
 
-Run speed is saved per character. Animation follows the selected run, including
-the native run when Default is selected. Standard (7) sets steady noncombat
+Run speed is saved per character. Default follows the selected run, including
+the native run when the Run row is set to Default. Fixed sets steady noncombat
 running to 7 m/s. Walking, sprinting, combat, starts and stops are unchanged.
 The animation plays at its original rate, so foot sliding is possible.
 
 Default leaves that category to the game, including class and character
-choices. Basic explicitly requests the standard human animations. You can
+choices. Human explicitly requests the standard human animations. You can
 return any individual row to Default. New installations start on Default.
 Upgrades use the previous Cassia choices as the initial Rogue Trader settings.
 
-Walk, run and standing idle apply outside combat. Occasional idles use
-the game's normal timing. Basic can mean no special idle variations.
+Argenta is available for walk, run and standing idle without recruiting her.
+Her native run speed is 6 m/s.
+
+Walk, run and standing idle apply outside combat. Timed Idles use
+the game's normal timing. Human can mean no special idle variations.
 Blade Dancer offers three knife idles for either sex. Cassia does not
 need to be recruited. Sprint and crouch keep their normal animations.
 
 Aeldari uses the shared Yrliet and Marazhai set for either sex. Its two
 occasional idles fold the arms in front or behind the back. Neither companion
 is required. Poses can vary with character proportions.
-Basic combat now selects the corresponding male or female human set.
+Human combat now selects the corresponding male or female human set.
 
 Combat selects one coordinated style for armed movement, stance, attacks,
 equipment handling, combat idles and reactions. Blade Dancer uses the

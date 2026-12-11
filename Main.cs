@@ -26,7 +26,7 @@ using Variant=Kingmaker.Visual.Animation.Kingmaker.Actions.UnitAnimationActionVa
 
 
 namespace CassiaWalkDirect {
- public enum Style { Default,Basic,Cassia,BladeDancer,Aeldari }
+ public enum Style { Default,Basic,Cassia,BladeDancer,Aeldari,Argenta }
  public sealed class Profile {
   public string Campaign,Unit;
   public Style Walk,Run,Standing,Timed,Combat;
@@ -57,8 +57,8 @@ namespace CassiaWalkDirect {
   static UnityModManager.ModEntry entry;
   static bool enabled=true;
   static AssetBundle bundle;
-  static Layer walk,run;
-  static AnimationClipWrapper idle,femaleIdle;
+  static Layer walk,run,argentaWalk,argentaRun;
+  static AnimationClipWrapper idle,femaleIdle,argentaIdle;
   static AnimationSet maleBlade,femaleBlade;
   static List<AnimationClipWrapper> cassia,knives;
   static readonly HashSet<string> errors=new HashSet<string>();
@@ -199,7 +199,33 @@ namespace CassiaWalkDirect {
     Clip("5eb29bf8cd2edff498175c89071afaf5",k+"3")};
    return knives;
   }
+  const string ArgentaPrefix="Argenta_1H_Freehands_MHA_LoMo_";
+  static Layer LoadArgentaWalk(){
+   const string p=ArgentaPrefix+"Walk_Noncombat_speed_";
+   return new Layer{
+    In=Clip("2d536b3d505c8054197dbf2997af1570",p+"1,346_In"),
+    Clip=Clip("edc082b9a3f02124e8518b4b8ad2bf8f",p+"1,5"),
+    Out=Clip("f6fbae0171ec38b449057184699afe33",p+"1,071_Out"),
+    InSpeed=1.346f,Speed=1.5f,OutSpeed=1.071f,OutDistance=1f,
+    InCurve=new AnimationCurve(),OutCurve=new AnimationCurve()
+   };
+  }
+  static Layer LoadArgentaRun(){
+   const string p=ArgentaPrefix+"Run_Noncombat_speed_";
+   return new Layer{
+    In=Clip("373715f868338224081c15e2bb53626e",p+"3,144_In"),
+    Clip=Clip("c596d78af33cd5043a962c6d3d3bf014",ArgentaPrefix+"Run_NonCombat_speed_6"),
+    Out=Clip("5202829c81ddcad40a6a5dbb8d8e3d24",p+"1,7_Out"),
+    InSpeed=3.144f,Speed=6f,OutSpeed=1.7f,OutDistance=1.7f,
+    InCurve=new AnimationCurve(),OutCurve=new AnimationCurve()
+   };
+  }
   static Layer Gait(Style s,bool running,Layer native,Layer basic){
+   if(s==Style.Argenta){
+    if(running){if(!Ready(argentaRun))argentaRun=LoadArgentaRun();return argentaRun;}
+    if(!Ready(argentaWalk))argentaWalk=LoadArgentaWalk();
+    return argentaWalk;
+   }
    if(s==Style.Aeldari)return running?EldarMotion().NonCombatWalk.Run:EldarMotion().NonCombatWalk.Walking;
    if(s==Style.Basic)return basic;
    if(s!=Style.Cassia)return native;
@@ -210,6 +236,10 @@ namespace CassiaWalkDirect {
    if(s==Style.Cassia){
     if(!Valid(idle))idle=Clip("7cbf0f1579aba684b99cf769f1600561",Prefix+"Idle_NonCombat");
     return idle;
+   }
+   if(s==Style.Argenta){
+    if(!Valid(argentaIdle))argentaIdle=Clip("457ccf2cc5b20d94f9eb4d59a8be5eae",ArgentaPrefix+"Idle_NonCombat");
+    return argentaIdle;
    }
    if(s==Style.Aeldari)return EldarMotion().NonCombatIdle;
    if(s!=Style.Basic)return native.NonCombatIdle;
@@ -507,19 +537,35 @@ namespace CassiaWalkDirect {
   }
   static int filter;
   static readonly string[] filters={"Party","All companions"};
-  static readonly string[] labels={"Default","Basic","Cassia","Blade Dancer","Aeldari"};
-  static readonly string[] speedLabels={"Animation","Standard (7)"};
+  const float OptionWidth=118f;
+  static readonly (Style Value,string Label)[] styleOptions={
+   (Style.Default,"Default"),
+   (Style.Aeldari,"Aeldari"),
+   (Style.Argenta,"Argenta"),
+   (Style.BladeDancer,"Blade Dancer"),
+   (Style.Cassia,"Cassia"),
+   (Style.Basic,"Human")
+  };
   static Style Row(string title,Style value,int mask){
    GUILayout.BeginHorizontal();
    GUILayout.Label(title,GUILayout.Width(155));
-   for(int i=0;i<labels.Length;i++){
-    bool allowed=(mask&(1<<i))!=0;
-    bool previous=GUI.enabled;GUI.enabled=previous&&allowed;
-    if(GUILayout.Toggle(allowed&&(int)value==i,allowed?labels[i]:"-","Button",GUILayout.Width(105))&&allowed)value=(Style)i;
-    GUI.enabled=previous;
+   foreach(var option in styleOptions){
+    if((mask&(1<<(int)option.Value))==0)continue;
+    if(GUILayout.Toggle(value==option.Value,option.Label,"Button",GUILayout.Width(OptionWidth)))
+     value=option.Value;
    }
-   GUILayout.EndHorizontal();return value;
+   GUILayout.EndHorizontal();
+   return value;
   }
+  static bool RunSpeedRow(bool useFixedSpeed){
+   GUILayout.BeginHorizontal();
+   GUILayout.Label("Run speed",GUILayout.Width(155));
+   if(GUILayout.Toggle(!useFixedSpeed,"Default","Button",GUILayout.Width(OptionWidth)))useFixedSpeed=false;
+   if(GUILayout.Toggle(useFixedSpeed,"Fixed","Button",GUILayout.Width(OptionWidth)))useFixedSpeed=true;
+   GUILayout.EndHorizontal();
+   return useFixedSpeed;
+  }
+
   static void Draw(UnityModManager.ModEntry mod){
    if(roster.Count==0){GUILayout.Label("Load a game to choose a character.");return;}
    filter=GUILayout.SelectionGrid(filter,filters,2,GUILayout.Width(340));
@@ -534,14 +580,11 @@ namespace CassiaWalkDirect {
    int before=p.Code();
    GUILayout.Space(10);
    string notice;if(notices.TryGetValue(selected,out notice))GUILayout.Label(notice);
-   p.Walk=Row("Walk",p.Walk,23);
-   p.Run=Row("Run",p.Run,23);
-   GUILayout.BeginHorizontal();
-   GUILayout.Label("Run speed",GUILayout.Width(155));
-   p.StandardRunSpeed=GUILayout.SelectionGrid(p.StandardRunSpeed?1:0,speedLabels,2,GUILayout.Width(214))==1;
-   GUILayout.EndHorizontal();
-   p.Standing=Row("Standing idle",p.Standing,23);
-   p.Timed=Row("Occasional idles",p.Timed,31);
+   p.Walk=Row("Walk",p.Walk,55);
+   p.Run=Row("Run",p.Run,55);
+   p.StandardRunSpeed=RunSpeedRow(p.StandardRunSpeed);
+   p.Standing=Row("Standing idle",p.Standing,55);
+   p.Timed=Row("Timed Idles",p.Timed,31);
    p.Combat=Row("Combat",p.Combat,27);
    if(before!=p.Code()){settings.Save(mod);retry.Remove(selected);next=0;}
   }

@@ -13,15 +13,15 @@ class Test{
  var hero=s.Find("campaign","hero",true,false);
  if(hero==null||hero.Code()!=1170)throw new Exception("old preferences");
  if(s.Find("campaign","other",false,false)!=null)throw new Exception("leak");
- var other=s.Find("campaign","other",false,true);other.StandardRunSpeed=true;other.Combat=CassiaWalkDirect.Style.BladeDancer;
+ var other=s.Find("campaign","other",false,true);other.Standing=CassiaWalkDirect.Style.Argenta;other.StandardRunSpeed=true;other.Combat=CassiaWalkDirect.Style.BladeDancer;
  var separate=s.Find("other campaign","other",false,true);
  if(separate.Code()!=0)throw new Exception("campaign leak");
  hero.Walk=hero.Run=hero.Standing=hero.Timed=CassiaWalkDirect.Style.Default;
  var stream=new MemoryStream();ser.Serialize(stream,s);stream.Position=0;
  var x=(CassiaWalkDirect.Settings)ser.Deserialize(stream);
- if(x.Find("campaign","hero",true,false).Code()!=0||x.Find("campaign","other",false,false).Code()!=45056)throw new Exception("roundtrip");
+ if(x.Find("campaign","hero",true,false).Code()!=0||x.Find("campaign","other",false,false).Code()!=45376)throw new Exception("roundtrip");
  var codes=new HashSet<int>();
- for(int w=0;w<5;w++)for(int r=0;r<5;r++)for(int i=0;i<5;i++)for(int v=0;v<5;v++)foreach(int c in new[]{0,1,3,4}){
+ for(int w=0;w<6;w++)for(int r=0;r<6;r++)for(int i=0;i<6;i++)for(int v=0;v<5;v++)foreach(int c in new[]{0,1,3,4}){
   var p=new CassiaWalkDirect.Profile{Walk=(CassiaWalkDirect.Style)w,Run=(CassiaWalkDirect.Style)r,Standing=(CassiaWalkDirect.Style)i,Timed=(CassiaWalkDirect.Style)v,Combat=(CassiaWalkDirect.Style)c};
   if(!codes.Add(p.Code()))throw new Exception("collision");
   p.StandardRunSpeed=true;
