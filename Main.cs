@@ -11,6 +11,9 @@ using Kingmaker.Visual.Animation;
 using Kingmaker.Visual.Animation.Kingmaker;
 using Human=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman;
 using Layer=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman.CurrentWalkingStyleLayer;
+using Attack=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionHandAttack;
+using WeaponStyle=Kingmaker.View.Animation.WeaponAnimationStyle;
+using Alternative=Kingmaker.View.Animation.AnimationAlternativeStyle;
 using Speed=Code.Visual.Animation.WalkSpeedType;
 
 using System.Linq;
@@ -72,6 +75,7 @@ namespace CassiaWalkDirect {
     h.Patch(AccessTools.DeclaredMethod(typeof(Manager),"GetAction",new[]{typeof(Kind)}),postfix:new HarmonyMethod(typeof(Main),"ActionFor"));
     h.Patch(AccessTools.DeclaredMethod(typeof(Variant),"OnStart"),transpiler:new HarmonyMethod(typeof(Main),"InjectVariants"));
     h.Patch(AccessTools.DeclaredMethod(typeof(Human),"GetMovementSpeed"),transpiler:new HarmonyMethod(typeof(Main),"InjectSpeed"));
+    PatchZealot(h);
     var gait=new HarmonyMethod(typeof(Main),"Inject");
     var combat=new HarmonyMethod(typeof(Main),"InjectCombat");
     foreach(var name in new[]{"OnUpdate","SelectClip","UpdateCurrentClips"}){
@@ -218,7 +222,9 @@ namespace CassiaWalkDirect {
    public int code;
    public bool standardRunSpeed;
    public AnimationSet source,combat;
-   public Human combatMotion;
+   public Human combatMotion,basicMotion;
+   public AnimationSet basicCombat,cachedCombat;
+   public Style combatStyle;
    public Layer walking,running;
    public AnimationClipWrapper standing;
    public List<AnimationClipWrapper> timed;
@@ -234,6 +240,12 @@ namespace CassiaWalkDirect {
    var basis=combat?combat.GetAction(Kind.LocoMotion) as Human:native;
    if(!basis)throw new InvalidOperationException("Missing combat locomotion");
    var result=new Live{campaign=p.Campaign,id=p.Unit,code=p.Code(),standardRunSpeed=p.StandardRunSpeed,source=source,combat=combat,timed=Timed(p.Timed,basic)};
+   if(p.Combat==Style.Aeldari){
+    result.basicCombat=female?FemaleStandard():basic;
+    result.basicMotion=result.basicCombat.GetAction(Kind.LocoMotion) as Human;
+    if(!result.basicMotion)throw new InvalidOperationException("Missing standard combat locomotion");
+   }
+   result.combatStyle=p.Combat;
    result.combatMotion=combat?basis:null;
    // A null override always passes through the game's current choice.
    result.walking=Gait(p.Walk,false,null,standard.NonCombatWalk.Walking);
@@ -289,9 +301,25 @@ namespace CassiaWalkDirect {
   }
   // Redirect only reads of armed movement, combat stance and the combat hand mask.
   // Never replace a shared locomotion action or snapshot its noncombat defaults.
+  static bool IsHammer(WeaponStyle style){
+   return style==WeaponStyle.OneHandedHammer || style==WeaponStyle.TwoHandedHammer;
+  }
+  static bool NeedsBasicCombat(Style choice,WeaponStyle main,WeaponStyle off){
+   return choice==Style.Aeldari && (IsHammer(main)||IsHammer(off));
+  }
+  // Read the active styles at selection time so a swap works before the next roster update.
+  static bool UseBasic(Live profile,Manager manager){
+   return profile.combatStyle==Style.Aeldari &&
+    NeedsBasicCombat(profile.combatStyle,manager.ActiveMainHandWeaponStyle,manager.ActiveOffHandWeaponStyle);
+  }
+  static AnimationSet ActiveCombat(Live profile,Manager manager){
+   if(profile==null)return null;
+   return UseBasic(profile,manager)?profile.basicCombat:profile.combat;
+  }
   static Human CombatSource(Human original,UnitAnimationActionHandle handle){
    var s=For(handle);
-   return s!=null&&s.combatMotion&&handle.Manager.IsInCombat?s.combatMotion:original;
+   if(s==null||!s.combatMotion||!handle.Manager.IsInCombat)return original;
+   return UseBasic(s,handle.Manager)?s.basicMotion:s.combatMotion;
   }
   static IEnumerable<CodeInstruction> InjectCombat(IEnumerable<CodeInstruction> instructions,MethodBase original){
    if(original.GetParameters()[0].ParameterType!=typeof(UnitAnimationActionHandle))throw new InvalidOperationException("Unexpected animation handle");
@@ -336,6 +364,52 @@ namespace CassiaWalkDirect {
    }
    if(count!=1)throw new InvalidOperationException("Expected one gait selection in "+original);
   }
+  internal static void PatchZealot(Harmony harmony){
+   var patch=new HarmonyMethod(typeof(Main),nameof(InjectAttackSettings));
+   foreach(string method in new[]{"GetReadyVariant","GetAttackVariant","GetUnreadyVariant","GetVariantsCount","OnStart"})
+    harmony.Patch(AccessTools.DeclaredMethod(typeof(Attack),method),transpiler:patch);
+  }
+
+  static bool NeedsHumanAttack(Style combat,Alternative variant){
+   if(combat!=Style.BladeDancer && combat!=Style.Aeldari)return false;
+   return variant==Alternative.ZealousThrow || variant==Alternative.ZealousThrowDual ||
+          variant==Alternative.ZealotShattering || variant==Alternative.ZealotShatteringDual;
+  }
+
+  static Attack AttackSettings(Attack current,UnitAnimationActionHandle handle){
+   if(!enabled || handle==null || handle.AlternativeStyle==Alternative.None)return current;
+   var profile=For(handle);
+   if(profile==null || !NeedsHumanAttack(profile.combatStyle,handle.AlternativeStyle))return current;
+   // Both standard human sets share these hand actions. Only redirect our own replacement.
+   var hand=current.Type;
+   if(!profile.combat || profile.combat.GetAction(hand)!=current)return current;
+   var standard=BlueprintRoot.Instance.HumanAnimationSet.GetAction(hand) as Attack;
+   return standard?standard:current;
+  }
+
+  // The ability sets AlternativeStyle after the manager selects the action.
+  // Read the matching settings when building the sequence, including its off-hand pose.
+  // The handle, action identity and shared animation assets stay intact.
+  static IEnumerable<CodeInstruction> InjectAttackSettings(IEnumerable<CodeInstruction> instructions,MethodBase original){
+   var args=original.GetParameters();
+   if(original.IsStatic || args.Length==0 || args[0].ParameterType!=typeof(UnitAnimationActionHandle))
+    throw new InvalidOperationException("Unexpected hand attack signature in "+original.Name);
+   string fieldName=original.Name=="OnStart"?"m_OffHandSettings":"m_Settings";
+   var field=AccessTools.Field(typeof(Attack),fieldName);
+   int hits=0;
+   foreach(var instruction in instructions){
+    if(instruction.opcode==OpCodes.Ldfld && field!=null && field.Equals(instruction.operand)){
+     var handle=new CodeInstruction(OpCodes.Ldarg_1);
+     handle.labels.AddRange(instruction.labels);
+     instruction.labels.Clear();
+     yield return handle;
+     yield return new CodeInstruction(OpCodes.Call,AccessTools.Method(typeof(Main),nameof(AttackSettings)));
+     hits++;
+    }
+    yield return instruction;
+   }
+   if(hits==0)throw new InvalidOperationException("Missing attack settings in "+original.Name);
+  }
   static bool CombatAction(Kind kind){
    switch(kind){
     case Kind.MainHandAttack:case Kind.OffHandAttack:case Kind.MainHandEquip:case Kind.OffHandEquip:
@@ -351,7 +425,7 @@ namespace CassiaWalkDirect {
    if(!enabled||__instance.IsInDollRoom||!live.TryGetValue(__instance,out s)||__instance.AnimationSet!=s.source)return;
 
    if(s.combat && CombatAction(__0)){
-    var replacement=s.combat.GetAction(__0);
+    var replacement=ActiveCombat(s,__instance).GetAction(__0);
     if(replacement)__result=replacement;
    }
   }
@@ -363,10 +437,12 @@ namespace CassiaWalkDirect {
   static void Refresh(Manager m,Live old,Live current){
    if(!m)return;
    // Refresh only the affected cached choices. The game owns the idle timer.
-   bool combatChanged=old?.combat!=current?.combat;
+   var active=ActiveCombat(current,m);
+   bool combatChanged=old?.cachedCombat!=active;
    if(combatChanged)micro.SetValue(m,m.GetAction(Kind.MicroIdle));
    if((combatChanged&&m.IsInCombat)||(!m.IsInCombat&&old?.standing!=current?.standing))
     reset.Invoke(m,null);
+   if(current!=null)current.cachedCombat=active;
   }
   static void Remove(Manager m){
    Live old;if(!live.TryGetValue(m,out old))return;
@@ -405,6 +481,10 @@ namespace CassiaWalkDirect {
     Live old;live.TryGetValue(m,out old);
     var source=m.AnimationSet;
     if((old==null&&code==0)||(old!=null&&old.code==code&&old.campaign==campaign&&old.id==id&&old.source==source)){
+     // Refresh the cached micro-idle and stance once when crossing the fallback boundary.
+     if(old!=null && old.cachedCombat!=ActiveCombat(old,m) && !m.IsInExclusiveState &&
+        (view.MovementAgent==null||!view.MovementAgent.IsReallyMoving))
+      Refresh(m,old,old);
      notices.Remove(id);continue;
     }
     if(!source || m.IsInExclusiveState || (view.MovementAgent!=null&&view.MovementAgent.IsReallyMoving)){

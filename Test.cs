@@ -1,5 +1,6 @@
 using System;using System.IO;using System.Reflection;using System.Reflection.Emit;using System.Linq;using System.Collections.Generic;using HarmonyLib;
 using Human=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman;
+using WeaponStyle=Kingmaker.View.Animation.WeaponAnimationStyle;
 using Speed=Code.Visual.Animation.WalkSpeedType;
 class Test{
  static int Main(string[] args){
@@ -41,6 +42,33 @@ class Test{
   checks++;
  }
  Console.WriteLine(checks+" speed cases passed.");
+ AccessTools.Method(t,"PatchZealot").Invoke(null,new object[]{h});
+ var attack=typeof(Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionHandAttack);
+ foreach(string name in new[]{"GetReadyVariant","GetAttackVariant","GetUnreadyVariant","GetVariantsCount","OnStart"}){
+  var instructions=PatchProcessor.GetCurrentInstructions(AccessTools.DeclaredMethod(attack,name));
+  if(instructions.Count(i=>i.Calls(AccessTools.Method(t,"AttackSettings")))!=1)throw new Exception("Attack hook "+name);
+ }
+ var fallback=AccessTools.Method(t,"NeedsHumanAttack");
+ int cases=0;
+ foreach(CassiaWalkDirect.Style style in Enum.GetValues(typeof(CassiaWalkDirect.Style)))
+ foreach(Kingmaker.View.Animation.AnimationAlternativeStyle attackVariant in Enum.GetValues(typeof(Kingmaker.View.Animation.AnimationAlternativeStyle))){
+  bool expected=(style==CassiaWalkDirect.Style.Aeldari||style==CassiaWalkDirect.Style.BladeDancer)&&new[]{4,5,7,8}.Contains((int)attackVariant);
+  if((bool)fallback.Invoke(null,new object[]{style,attackVariant})!=expected)throw new Exception("Unexpected fallback "+style+" "+attackVariant);
+  cases++;
+ }
+ Console.WriteLine(cases+" combat style and attack variant checks passed. All five attack hooks verified.");
+ var fallbackForHands=AccessTools.Method(t,"NeedsBasicCombat");
+ int combinations=0;
+ foreach(CassiaWalkDirect.Style choice in Enum.GetValues(typeof(CassiaWalkDirect.Style)))
+ foreach(WeaponStyle main in Enum.GetValues(typeof(WeaponStyle)))
+ foreach(WeaponStyle off in Enum.GetValues(typeof(WeaponStyle))){
+  bool expected=choice==CassiaWalkDirect.Style.Aeldari &&
+   ((int)main==24||(int)main==25||(int)off==24||(int)off==25);
+  if((bool)fallbackForHands.Invoke(null,new object[]{choice,main,off})!=expected)
+   throw new Exception("Unexpected combat fallback "+choice+" "+main+" "+off);
+  combinations++;
+ }
+ Console.WriteLine(combinations+" combat and hand style combinations passed.");
  var manager=typeof(Kingmaker.Visual.Animation.Kingmaker.UnitAnimationManager);
  var kind=typeof(Kingmaker.Visual.Animation.Kingmaker.UnitAnimationType);
  h.Patch(AccessTools.DeclaredMethod(manager,"GetAction",new[]{kind}),postfix:new HarmonyMethod(t,"ActionFor"));

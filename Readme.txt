@@ -1,4 +1,4 @@
-Animation Overrides 2.2.0
+Animation Overrides 2.2.2
 Warhammer 40,000 Rogue Trader 1.7.0.2260
 
 Install the ZIP with ModFinder RT while the game is closed. For manual
@@ -9,6 +9,13 @@ The old CassiaWalkSwap and Bladedancer Animations mods are unnecessary.
 Open Ctrl+F10, then Animation Overrides. Select Party or All companions
 and choose a character. Settings save separately by campaign and character.
 You can configure a companion before they return to the active party.
+
+Aeldari combat automatically switches to Basic while either hand uses a
+one-handed or two-handed hammer animation style. Switching away restores
+Aeldari combat. Your selected style stays saved.
+
+Blade Dancer and Aeldari combat use standard human attack animations for
+Zealous Throw and Shattering, including their dual-wield variants.
 
 Run speed is saved per character. Animation follows the selected run, including
 the native run when Default is selected. Standard (7) sets steady noncombat

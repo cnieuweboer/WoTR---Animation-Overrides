@@ -1,6 +1,6 @@
 # Animation Overrides
 
-A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.2.0 was built for game version 1.7.0.2260.
+A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.2.2 was built for game version 1.7.0.2260.
 
 Choose animations separately for each character and campaign. Open **Ctrl+F10**, select **Animation Overrides**, then choose a character.
 
@@ -10,6 +10,13 @@ Choose animations separately for each character and campaign. Open **Ctrl+F10**,
 | Run speed | Animation, Standard (7) |
 | Occasional idles | Default, Basic, Cassia, Blade Dancer, Aeldari |
 | Combat | Default, Basic, Blade Dancer, Aeldari |
+
+Aeldari combat automatically switches to Basic while either hand uses a
+one-handed or two-handed hammer animation style. Switching away restores
+Aeldari combat. Your selected style stays saved.
+
+Blade Dancer and Aeldari combat use standard human attack animations for
+Zealous Throw and Shattering, including their dual-wield variants.
 
 Run speed is saved per character. Animation follows the selected run, including
 the native run when Default is selected. Standard (7) sets steady noncombat
