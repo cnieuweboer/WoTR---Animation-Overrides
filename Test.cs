@@ -1,6 +1,9 @@
 using System;using System.IO;using System.Reflection;using System.Reflection.Emit;using System.Linq;using System.Collections.Generic;using HarmonyLib;
 using Human=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman;
 using WeaponStyle=Kingmaker.View.Animation.WeaponAnimationStyle;
+using Attack=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionHandAttack;
+using Recoil=Kingmaker.View.Animation.RecoilStrength;
+using Alternative=Kingmaker.View.Animation.AnimationAlternativeStyle;
 using Speed=Code.Visual.Animation.WalkSpeedType;
 class Test{
  static int Main(string[] args){
@@ -11,7 +14,7 @@ class Test{
  var ser=new System.Xml.Serialization.XmlSerializer(typeof(CassiaWalkDirect.Settings));
  var s=(CassiaWalkDirect.Settings)ser.Deserialize(new StringReader("<Settings><UseCassiaWalk>true</UseCassiaWalk><UseCassiaRun>true</UseCassiaRun><UseCassiaIdle>true</UseCassiaIdle><UseCassiaVariants>true</UseCassiaVariants></Settings>"));
  var hero=s.Find("campaign","hero",true,false);
- if(hero==null||hero.Code()!=1170)throw new Exception("old preferences");
+ if(hero==null||hero.Code()!=67650)throw new Exception("old preferences");
  if(s.Find("campaign","other",false,false)!=null)throw new Exception("leak");
  var other=s.Find("campaign","other",false,true);other.Standing=CassiaWalkDirect.Style.Argenta;other.StandardRunSpeed=true;other.Combat=CassiaWalkDirect.Style.BladeDancer;
  var separate=s.Find("other campaign","other",false,true);
@@ -19,9 +22,27 @@ class Test{
  hero.Walk=hero.Run=hero.Standing=hero.Timed=CassiaWalkDirect.Style.Default;
  var stream=new MemoryStream();ser.Serialize(stream,s);stream.Position=0;
  var x=(CassiaWalkDirect.Settings)ser.Deserialize(stream);
- if(x.Find("campaign","hero",true,false).Code()!=0||x.Find("campaign","other",false,false).Code()!=45376)throw new Exception("roundtrip");
+ if(x.Find("campaign","hero",true,false).Code()!=0||x.Find("campaign","other",false,false).Code()!=36705280)throw new Exception("roundtrip");
+ foreach(bool female in new[]{false,true}){
+  var old=new CassiaWalkDirect.Profile{
+   Walk=CassiaWalkDirect.Style.Basic,
+   Run=female?CassiaWalkDirect.Style.MutantFemale:CassiaWalkDirect.Style.MutantMale,
+   Standing=CassiaWalkDirect.Style.Basic,
+   Timed=CassiaWalkDirect.Style.BladeDancer,
+   Combat=CassiaWalkDirect.Style.BladeDancer
+  };
+  if(!old.MigrateChoices(female)||old.MigrateChoices(female)||
+     old.Walk!=CassiaWalkDirect.Style.Basic||old.Run!=CassiaWalkDirect.Style.Mutant||
+     old.Standing!=(female?CassiaWalkDirect.Style.HumanFemale:CassiaWalkDirect.Style.HumanMale)||
+     old.Timed!=CassiaWalkDirect.Style.BladeDancerFemale||
+     old.Combat!=(female?CassiaWalkDirect.Style.BladeDancerFemale:CassiaWalkDirect.Style.BladeDancerMale))
+   throw new Exception("legacy choice migration");
+  old.Combat=CassiaWalkDirect.Style.Basic;
+  if(!old.MigrateChoices(female)||old.Combat!=(female?CassiaWalkDirect.Style.HumanFemale:CassiaWalkDirect.Style.HumanMale))
+   throw new Exception("Human combat migration");
+ }
  var codes=new HashSet<int>();
- for(int w=0;w<6;w++)for(int r=0;r<6;r++)for(int i=0;i<6;i++)for(int v=0;v<5;v++)foreach(int c in new[]{0,1,3,4}){
+ for(int w=0;w<8;w++)for(int r=0;r<18;r++)for(int i=0;i<18;i++)for(int v=0;v<18;v++)foreach(int c in Enumerable.Range(0,18)){
   var p=new CassiaWalkDirect.Profile{Walk=(CassiaWalkDirect.Style)w,Run=(CassiaWalkDirect.Style)r,Standing=(CassiaWalkDirect.Style)i,Timed=(CassiaWalkDirect.Style)v,Combat=(CassiaWalkDirect.Style)c};
   if(!codes.Add(p.Code()))throw new Exception("collision");
   p.StandardRunSpeed=true;
@@ -48,11 +69,29 @@ class Test{
   var instructions=PatchProcessor.GetCurrentInstructions(AccessTools.DeclaredMethod(attack,name));
   if(instructions.Count(i=>i.Calls(AccessTools.Method(t,"AttackSettings")))!=1)throw new Exception("Attack hook "+name);
  }
+ var requested=AccessTools.Method(t,"RequestedAttackClips");
+ var normal=new Attack.AttackVariantSettings();
+ normal.MediumRecoil=new List<Attack.ClipSettings>{new Attack.ClipSettings()};
+ normal.MeleeCornerAttack=new List<Attack.ClipSettings>{new Attack.ClipSettings()};
+ var triskele=new Attack.AttackVariantSettings();
+ triskele.MediumRecoil=new List<Attack.ClipSettings>{new Attack.ClipSettings(),new Attack.ClipSettings()};
+ normal.AlternativeAnimations=new List<Attack.AlternativeAttackVariantSettings>{
+  new Attack.AlternativeAttackVariantSettings{Style=Alternative.TriskeleThrow,Settings=triskele}
+ };
+ Func<Alternative,Recoil,bool,IReadOnlyList<Attack.ClipSettings>> chooseClips=
+  (alternate,recoil,corner)=>(IReadOnlyList<Attack.ClipSettings>)requested.Invoke(null,new object[]{normal,alternate,recoil,corner});
+ if(!ReferenceEquals(chooseClips(Alternative.None,Recoil.Medium,false),normal.MediumRecoil)||
+    !ReferenceEquals(chooseClips(Alternative.None,Recoil.Medium,true),normal.MeleeCornerAttack)||
+    !ReferenceEquals(chooseClips(Alternative.TriskeleThrow,Recoil.Medium,false),triskele.MediumRecoil)||
+    chooseClips(Alternative.ZealousThrow,Recoil.Medium,false)!=null||
+    (chooseClips(Alternative.None,Recoil.Laser,false)?.Count??0)!=0)
+  throw new Exception("Attack variant matching");
+ Console.WriteLine("Normal, corner, alternate and missing attack variant checks passed.");
  var fallback=AccessTools.Method(t,"NeedsHumanAttack");
  int cases=0;
  foreach(CassiaWalkDirect.Style style in Enum.GetValues(typeof(CassiaWalkDirect.Style)))
  foreach(Kingmaker.View.Animation.AnimationAlternativeStyle attackVariant in Enum.GetValues(typeof(Kingmaker.View.Animation.AnimationAlternativeStyle))){
-  bool expected=(style==CassiaWalkDirect.Style.Aeldari||style==CassiaWalkDirect.Style.BladeDancer)&&new[]{4,5,7,8}.Contains((int)attackVariant);
+  bool expected=(style==CassiaWalkDirect.Style.Aeldari||style==CassiaWalkDirect.Style.BladeDancerMale||style==CassiaWalkDirect.Style.BladeDancerFemale||style==CassiaWalkDirect.Style.Harlequin||style==CassiaWalkDirect.Style.SpaceMarine)&&new[]{4,5,7,8}.Contains((int)attackVariant);
   if((bool)fallback.Invoke(null,new object[]{style,attackVariant})!=expected)throw new Exception("Unexpected fallback "+style+" "+attackVariant);
   cases++;
  }
@@ -62,7 +101,7 @@ class Test{
  foreach(CassiaWalkDirect.Style choice in Enum.GetValues(typeof(CassiaWalkDirect.Style)))
  foreach(WeaponStyle main in Enum.GetValues(typeof(WeaponStyle)))
  foreach(WeaponStyle off in Enum.GetValues(typeof(WeaponStyle))){
-  bool expected=choice==CassiaWalkDirect.Style.Aeldari &&
+  bool expected=(choice==CassiaWalkDirect.Style.Aeldari||choice==CassiaWalkDirect.Style.Harlequin||choice==CassiaWalkDirect.Style.SpaceMarine) &&
    ((int)main==24||(int)main==25||(int)off==24||(int)off==25);
   if((bool)fallbackForHands.Invoke(null,new object[]{choice,main,off})!=expected)
    throw new Exception("Unexpected combat fallback "+choice+" "+main+" "+off);

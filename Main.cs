@@ -9,10 +9,13 @@ using Kingmaker;
 using Kingmaker.BundlesLoading;
 using Kingmaker.Visual.Animation;
 using Kingmaker.Visual.Animation.Kingmaker;
+using SimpleMotion=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotion;
+using UnitCharacter=Kingmaker.Visual.CharacterSystem.Character;
 using Human=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman;
 using Layer=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionLocoMotionHuman.CurrentWalkingStyleLayer;
 using Attack=Kingmaker.Visual.Animation.Kingmaker.Actions.WarhammerUnitAnimationActionHandAttack;
 using WeaponStyle=Kingmaker.View.Animation.WeaponAnimationStyle;
+using Recoil=Kingmaker.View.Animation.RecoilStrength;
 using Alternative=Kingmaker.View.Animation.AnimationAlternativeStyle;
 using Speed=Code.Visual.Animation.WalkSpeedType;
 
@@ -26,13 +29,24 @@ using Variant=Kingmaker.Visual.Animation.Kingmaker.Actions.UnitAnimationActionVa
 
 
 namespace CassiaWalkDirect {
- public enum Style { Default,Basic,Cassia,BladeDancer,Aeldari,Argenta }
+ public enum Style { Default,Basic,Cassia,BladeDancer,Aeldari,Argenta,Pasqal,Stella,MutantMale,MutantFemale,Corrupted,SpaceMarine,Harlequin,HumanMale,HumanFemale,BladeDancerMale,BladeDancerFemale,Mutant }
  public sealed class Profile {
   public string Campaign,Unit;
   public Style Walk,Run,Standing,Timed,Combat;
   public bool StandardRunSpeed;
-  public int Code(){return (int)Walk+8*(int)Run+64*(int)Standing+512*(int)Timed+4096*(int)Combat+(StandardRunSpeed?32768:0);}
+  public int Code(){return (int)Walk|((int)Run<<5)|((int)Standing<<10)|((int)Timed<<15)|((int)Combat<<20)|(StandardRunSpeed?1<<25:0);}
+  // Legacy choices resolve once when their character is available.
+  public bool MigrateChoices(bool female){
+   int before=Code();
+   if(Standing==Style.Basic)Standing=female?Style.HumanFemale:Style.HumanMale;
+   if(Combat==Style.Basic)Combat=female?Style.HumanFemale:Style.HumanMale;
+   if(Combat==Style.BladeDancer)Combat=female?Style.BladeDancerFemale:Style.BladeDancerMale;
+   if(Timed==Style.BladeDancer)Timed=Style.BladeDancerFemale;
+   if(Run==Style.MutantMale||Run==Style.MutantFemale)Run=Style.Mutant;
+   return before!=Code();
+  }
  }
+
  public sealed class Settings:UnityModManager.ModSettings {
   // Earlier versions stored global Rogue Trader preferences. Use those as
   // the initial choices for the protagonist only. Explicit Default rows persist.
@@ -150,7 +164,7 @@ namespace CassiaWalkDirect {
     var b=BundlesLoadService.Instance.RequestBundle(bundleName);
     set=b?b.LoadAsset<AnimationSet>(guid):null;
    }
-   if(!set||set.name!=expected||!(set.GetAction(Kind.LocoMotion) is Human))
+   if(!set||set.name!=expected)
     throw new InvalidOperationException("Cannot resolve "+expected);
    entry.Logger.Log("Resolved "+expected);
    return cache=set;
@@ -176,6 +190,94 @@ namespace CassiaWalkDirect {
    if(female)femaleBlade=set;else maleBlade=set;
    return set;
   }
+  static readonly Dictionary<Style,AnimationSet> extraSets=new Dictionary<Style,AnimationSet>();
+  static AnimationSet ExtraSet(Style style){
+   AnimationSet set;
+   if(extraSets.TryGetValue(style,out set)&&set)return set;
+   switch(style){
+    case Style.Pasqal:
+     set=PrefabSet("91fae312289b3a64bab74c69f5856b3e","Human_Pasqal_AnimationSet");break;
+    case Style.Mutant:
+    case Style.MutantMale:
+     set=PrefabSet("0c576645bd38cdd4e98cb03d446a9c34","MutantHuman_AnimationSet");break;
+    case Style.MutantFemale:
+     set=PrefabSet("12cd4a7f846d4ee4c9cd93ae032c5b7b","MutantHuman_Female_AnimationSet");break;
+    case Style.Corrupted:
+     set=Resolve(ref set,"8284032af5119024d8370ada45e68aab.unit","1ba525967c8fa7641ac21820aa2754dc","HumanCorrupted_AnimationSet");break;
+    case Style.SpaceMarine:
+     set=Resolve(ref set,"a1216e28aaadc054da277e481f1549ac.unit","57f98fd185b0a6a43951d95fe8cdfcdc","SpaceMarine_AnimationSet");break;
+    case Style.Harlequin:
+     set=Resolve(ref set,"6a0b9344f8f957642ad6604104dec02f.unit","992cfb36f4cc5f54f878943e82186a55","DrukhariHarlequin_AnimationSet");break;
+    default:throw new ArgumentOutOfRangeException(nameof(style),style,"No additional animation set");
+   }
+   return extraSets[style]=set;
+  }
+  static AnimationSet PrefabSet(string prefabId,string expected){
+   var loaded=Resources.FindObjectsOfTypeAll<AnimationSet>().FirstOrDefault(set=>set.name==expected);
+   if(loaded)return loaded;
+   var bundle=BundlesLoadService.Instance.RequestBundle(prefabId+".unit");
+   var prefab=bundle?bundle.LoadAsset<GameObject>(prefabId):null;
+   if(prefab){
+    foreach(var character in prefab.GetComponentsInChildren<UnitCharacter>(true)){
+     var set=character.OverrideAnimationSet;
+     if(set&&set.name==expected)return set;
+    }
+   }
+   throw new InvalidOperationException("Cannot resolve "+expected);
+  }
+  static bool HasExtraMotion(Style style){
+   return style==Style.Pasqal||style==Style.Mutant||style==Style.MutantMale||style==Style.MutantFemale||
+          style==Style.Corrupted||style==Style.SpaceMarine;
+  }
+  static Layer ExtraGait(Style style,bool running){
+   var motion=ExtraSet(style).GetAction(Kind.LocoMotion);
+   if(motion is Human human){
+    var gait=running?human.NonCombatWalk.Run:human.NonCombatWalk.Walking;
+    if(gait!=null&&Valid(gait.Clip))return gait;
+   }
+   if(style==Style.Corrupted && motion is SimpleMotion simple){
+    // This set supplies loops without walk/run start or stop clips.
+    var layer=simple.NonCombatWalk;
+    return new Layer{
+     Clip=running?layer.Run:layer.Walking,
+     Speed=running?layer.RunSpeed:layer.WalkingSpeed,
+     InCurve=new AnimationCurve(),OutCurve=new AnimationCurve()
+    };
+   }
+   throw new InvalidOperationException("Missing locomotion for "+style);
+  }
+  static AnimationClipWrapper ExtraStanding(Style style){
+   var motion=ExtraSet(style).GetAction(Kind.LocoMotion);
+   if(motion is Human human)return human.NonCombatIdle;
+   if(style==Style.Corrupted && motion is SimpleMotion simple)return simple.NonCombatIdle;
+   throw new InvalidOperationException("Missing standing idle for "+style);
+  }
+  static List<AnimationClipWrapper> argentaTimed,stellaTimed;
+  static List<AnimationClipWrapper> ExtraTimed(Style style){
+   switch(style){
+    case Style.Argenta:
+     if(argentaTimed==null||!argentaTimed.All(Valid))argentaTimed=new List<AnimationClipWrapper>{
+      Clip("2036d1b7fba035c42ab4af61880b28b0","Female_Ambient_Aquila_Priest"),
+      Clip("fa0cab865cd2141469d681e6726dee36","Monk_WarmUp"),
+      Clip("e7b8a7946136f634093cdad9bc3f2889","Ambient_Confident_LookAround")
+     };
+     return argentaTimed;
+    case Style.Stella:
+     if(stellaTimed==null||!stellaTimed.All(Valid))stellaTimed=new List<AnimationClipWrapper>{
+      Clip("af96e92c186569d4e98c706b20664a3d","Female_Stella_VarianIdle_v1"),
+      Clip("8204da8be35195947912a9ff5747fcb0","Female_Stella_VarianIdle_v2"),
+      Clip("0b95b694540def941aeed9ad6263cb70","Female_Stella_VarianIdle_v3"),
+      Clip("e4a76b072953192409ca9d6dfc98dfbd","Female_Stella_VarianIdle_v4"),
+      Clip("1bf162fb49bb1dd428444d6c7c691ec6","Female_Stella_VarianIdle_v5")
+     };
+     return stellaTimed;
+    default:
+     var action=ExtraSet(style).GetAction(Kind.VariantIdle) as Variant;
+     var clips=action && action.ClipWrappers!=null?action.ClipWrappers.Where(Valid).Distinct().ToList():null;
+     if(clips==null||clips.Count==0)throw new InvalidOperationException("Missing timed idles for "+style);
+     return clips;
+   }
+  }
   static List<AnimationClipWrapper> Timed(Style style,AnimationSet basic){
    if(style==Style.Default)return null;
    if(style==Style.Basic||style==Style.Aeldari){
@@ -192,6 +294,7 @@ namespace CassiaWalkDirect {
      Clip("e965e7065d4a5fd4ba06a8da55b64443",p+"3")};
     return cassia;
    }
+   if(style!=Style.BladeDancerFemale)return ExtraTimed(style);
    const string k="Human_Female_Ambient_PlayingKnife_v";
    if(knives==null||!knives.All(Valid))knives=new List<AnimationClipWrapper>{
     Clip("be54f3c5ddb27744a933b949a5ffbd75",k+"1"),
@@ -221,6 +324,7 @@ namespace CassiaWalkDirect {
    };
   }
   static Layer Gait(Style s,bool running,Layer native,Layer basic){
+   if(HasExtraMotion(s))return ExtraGait(s,running);
    if(s==Style.Argenta){
     if(running){if(!Ready(argentaRun))argentaRun=LoadArgentaRun();return argentaRun;}
     if(!Ready(argentaWalk))argentaWalk=LoadArgentaWalk();
@@ -232,7 +336,8 @@ namespace CassiaWalkDirect {
    if(running){if(!Ready(run))run=LoadRun();return run;}
    if(!Ready(walk))walk=LoadWalk();return walk;
   }
-  static AnimationClipWrapper Standing(Style s,bool female,Human native,Human basic){
+  static AnimationClipWrapper Standing(Style s,Human native,Human basic){
+   if(HasExtraMotion(s))return ExtraStanding(s);
    if(s==Style.Cassia){
     if(!Valid(idle))idle=Clip("7cbf0f1579aba684b99cf769f1600561",Prefix+"Idle_NonCombat");
     return idle;
@@ -242,8 +347,8 @@ namespace CassiaWalkDirect {
     return argentaIdle;
    }
    if(s==Style.Aeldari)return EldarMotion().NonCombatIdle;
-   if(s!=Style.Basic)return native.NonCombatIdle;
-   if(!female)return basic.NonCombatIdle;
+   if(s==Style.HumanMale)return basic.NonCombatIdle;
+   if(s!=Style.HumanFemale)return native.NonCombatIdle;
    if(!Valid(femaleIdle))femaleIdle=Clip("3258f0787e89f35489fc71497ad569e3","Female_1H_Freehands_MHA_LoMo_Idle_NonCombat");
    return femaleIdle;
   }
@@ -251,7 +356,7 @@ namespace CassiaWalkDirect {
    public string campaign,id;
    public int code;
    public bool standardRunSpeed;
-   public AnimationSet source,combat;
+   public AnimationSet source,combat,aeldariFallback;
    public Human combatMotion,basicMotion;
    public AnimationSet basicCombat,cachedCombat;
    public Style combatStyle;
@@ -266,21 +371,33 @@ namespace CassiaWalkDirect {
    var native=source.GetAction(Kind.LocoMotion) as Human;
    var standard=basic.GetAction(Kind.LocoMotion) as Human;
    if(!native||!standard)throw new InvalidOperationException("Requires human locomotion.");
-   var combat=p.Combat==Style.Aeldari?Eldar():p.Combat==Style.Basic?(female?FemaleStandard():basic):p.Combat==Style.BladeDancer?Blade(female):null;
+   AnimationSet combat;
+   switch(p.Combat){
+    case Style.HumanMale:combat=basic;break;
+    case Style.HumanFemale:combat=FemaleStandard();break;
+    case Style.BladeDancerMale:
+    case Style.BladeDancerFemale:combat=Blade(p.Combat==Style.BladeDancerFemale);break;
+    case Style.Aeldari:combat=Eldar();break;
+    case Style.SpaceMarine:
+    case Style.Harlequin:
+    case Style.Pasqal:combat=ExtraSet(p.Combat);break;
+    default:combat=null;break;
+   }
    var basis=combat?combat.GetAction(Kind.LocoMotion) as Human:native;
    if(!basis)throw new InvalidOperationException("Missing combat locomotion");
    var result=new Live{campaign=p.Campaign,id=p.Unit,code=p.Code(),standardRunSpeed=p.StandardRunSpeed,source=source,combat=combat,timed=Timed(p.Timed,basic)};
-   if(p.Combat==Style.Aeldari){
+   if(p.Combat==Style.Aeldari||p.Combat==Style.Harlequin||p.Combat==Style.SpaceMarine){
     result.basicCombat=female?FemaleStandard():basic;
     result.basicMotion=result.basicCombat.GetAction(Kind.LocoMotion) as Human;
     if(!result.basicMotion)throw new InvalidOperationException("Missing standard combat locomotion");
    }
+   if(p.Combat==Style.Harlequin)result.aeldariFallback=Eldar();
    result.combatStyle=p.Combat;
-   result.combatMotion=combat?basis:null;
+   result.combatMotion=combat&&p.Combat!=Style.Pasqal?basis:null;
    // A null override always passes through the game's current choice.
    result.walking=Gait(p.Walk,false,null,standard.NonCombatWalk.Walking);
    result.running=Gait(p.Run,true,null,standard.NonCombatWalk.Run);
-   if(p.Standing!=Style.Default)result.standing=Standing(p.Standing,female,native,standard);
+   if(p.Standing!=Style.Default)result.standing=Standing(p.Standing,native,standard);
    return result;
   }
   static Live For(UnitAnimationActionHandle handle){
@@ -335,11 +452,11 @@ namespace CassiaWalkDirect {
    return style==WeaponStyle.OneHandedHammer || style==WeaponStyle.TwoHandedHammer;
   }
   static bool NeedsBasicCombat(Style choice,WeaponStyle main,WeaponStyle off){
-   return choice==Style.Aeldari && (IsHammer(main)||IsHammer(off));
+   return (choice==Style.Aeldari||choice==Style.Harlequin||choice==Style.SpaceMarine) && (IsHammer(main)||IsHammer(off));
   }
   // Read the active styles at selection time so a swap works before the next roster update.
   static bool UseBasic(Live profile,Manager manager){
-   return profile.combatStyle==Style.Aeldari &&
+   return profile.basicCombat &&
     NeedsBasicCombat(profile.combatStyle,manager.ActiveMainHandWeaponStyle,manager.ActiveOffHandWeaponStyle);
   }
   static AnimationSet ActiveCombat(Live profile,Manager manager){
@@ -401,19 +518,67 @@ namespace CassiaWalkDirect {
   }
 
   static bool NeedsHumanAttack(Style combat,Alternative variant){
-   if(combat!=Style.BladeDancer && combat!=Style.Aeldari)return false;
+   if(combat!=Style.BladeDancerMale && combat!=Style.BladeDancerFemale && combat!=Style.Aeldari && combat!=Style.Harlequin && combat!=Style.SpaceMarine)return false;
    return variant==Alternative.ZealousThrow || variant==Alternative.ZealousThrowDual ||
           variant==Alternative.ZealotShattering || variant==Alternative.ZealotShatteringDual;
   }
 
+  static IReadOnlyList<Attack.ClipSettings> RequestedAttackClips(Attack.AttackVariantSettings settings,
+      Alternative alternative,Recoil recoil,bool corner){
+   if(settings==null)return null;
+   if(alternative!=Alternative.None){
+    settings=settings.AlternativeAnimations?.FirstOrDefault(option=>option!=null&&option.Style==alternative)?.Settings;
+    if(settings==null)return null;
+   }
+   if(corner){
+    // The game can substitute a basic swing here. Check for the authored corner clip first.
+    return recoil==Recoil.MeleeAOE?settings.MeleeCornerAOEAttack:settings.MeleeCornerAttack;
+   }
+   return settings.GetAttackVariantsList(recoil,false);
+  }
+
+  static Attack.WeaponStyleSettings WeaponAttack(Attack action,WeaponStyle style){
+   return action?action.Settings?.FirstOrDefault(setting=>setting!=null&&setting.Style==style):null;
+  }
+
+  static bool HasMatchingAttack(Attack.WeaponStyleSettings weapon,UnitAnimationActionHandle handle,bool burst){
+   if(weapon==null)return false;
+   var clips=RequestedAttackClips(burst?weapon.Burst:weapon.Single,
+    handle.AlternativeStyle,handle.Recoil,handle.IsCornerAttack);
+   return clips!=null&&clips.Any(clip=>clip!=null&&Valid(clip.ClipWrapper));
+  }
+
+  static Attack HarlequinAttack(Attack current,UnitAnimationActionHandle handle,Live profile,Attack human){
+   var manager=handle.Manager;
+   // Match the gear and burst/step-out branch used by the game's attack selector.
+   bool burst=handle.IsBurst||handle.NeedPreparingForShooting||
+    (manager.NeedStepOut&&(int)manager.StepOutDirectionAnimationType!=0);
+   var aeldari=profile.aeldariFallback?profile.aeldariFallback.GetAction(current.Type) as Attack:null;
+   var ownWeapon=WeaponAttack(current,handle.AttackWeaponStyle);
+   var eldarWeapon=WeaponAttack(aeldari,handle.AttackWeaponStyle);
+   var humanWeapon=WeaponAttack(human,handle.AttackWeaponStyle);
+   if(HasMatchingAttack(ownWeapon,handle,burst))return current;
+   if(HasMatchingAttack(eldarWeapon,handle,burst))return aeldari;
+   if(HasMatchingAttack(humanWeapon,handle,burst))return human;
+   if(NeedsHumanAttack(Style.Harlequin,handle.AlternativeStyle)&&humanWeapon!=null)return human;
+   // If the exact variant is absent everywhere, let the game's recoil and pose
+   // fallbacks operate on the first action containing the weapon style.
+   if(ownWeapon!=null)return current;
+   if(eldarWeapon!=null)return aeldari;
+   return humanWeapon!=null?human:current;
+  }
+
   static Attack AttackSettings(Attack current,UnitAnimationActionHandle handle){
-   if(!enabled || handle==null || handle.AlternativeStyle==Alternative.None)return current;
+   if(!enabled || handle==null)return current;
    var profile=For(handle);
-   if(profile==null || !NeedsHumanAttack(profile.combatStyle,handle.AlternativeStyle))return current;
-   // Both standard human sets share these hand actions. Only redirect our own replacement.
+   if(profile==null)return current;
+   bool harlequin=profile.combatStyle==Style.Harlequin;
+   if(!harlequin&&!NeedsHumanAttack(profile.combatStyle,handle.AlternativeStyle))return current;
+   // Only redirect our own replacement. Full Human hammer fallback takes precedence.
    var hand=current.Type;
    if(!profile.combat || profile.combat.GetAction(hand)!=current)return current;
    var standard=BlueprintRoot.Instance.HumanAnimationSet.GetAction(hand) as Attack;
+   if(harlequin)return HarlequinAttack(current,handle,profile,standard);
    return standard?standard:current;
   }
 
@@ -454,7 +619,7 @@ namespace CassiaWalkDirect {
    Live s;
    if(!enabled||__instance.IsInDollRoom||!live.TryGetValue(__instance,out s)||__instance.AnimationSet!=s.source)return;
 
-   if(s.combat && CombatAction(__0)){
+   if(s.combat && CombatAction(__0) && (s.combatStyle!=Style.Pasqal||__0==Kind.Reload)){
     var replacement=ActiveCombat(s,__instance).GetAction(__0);
     if(replacement)__result=replacement;
    }
@@ -494,7 +659,7 @@ namespace CassiaWalkDirect {
    var player=Game.HasInstance?Game.Instance.Player:null;
    var main=player?.MainCharacterEntity;
    if(main==null||string.IsNullOrEmpty(player.GameId)){roster.Clear();party.Clear();if(live.Count>0)Clear();return;}
-   if(campaign!=player.GameId){Clear();campaign=player.GameId;selected=null;notices.Clear();retry.Clear();}
+   if(campaign!=player.GameId){openPicker=null;Clear();campaign=player.GameId;selected=null;notices.Clear();retry.Clear();}
    party.Clear();roster.Clear();
    Add(main,true);
    var activeParty=player.Party;
@@ -502,11 +667,14 @@ namespace CassiaWalkDirect {
    foreach(var u in player.ActiveCompanions)Add(u,false);
    foreach(var u in player.RemoteCompanions)Add(u,false);
    present.Clear();
+   bool migrated=false;
    foreach(var u in roster){
     var id=u.UniqueId;var view=u.View;var m=view?view.AnimationManager:null;
     if(!m||m.IsInDollRoom){notices[id]="Will apply when this character is loaded.";continue;}
     present.Add(m);
     var p=enabled?settings.Find(campaign,id,u==main,false):null;
+    bool female=(int)u.Gender!=0;
+    if(p!=null)migrated|=p.MigrateChoices(female);
     int code=p==null?0:p.Code();
     Live old;live.TryGetValue(m,out old);
     var source=m.AnimationSet;
@@ -523,7 +691,7 @@ namespace CassiaWalkDirect {
     if(code==0){Remove(m);notices.Remove(id);continue;}
     float until;if(retry.TryGetValue(id,out until)&&Time.realtimeSinceStartup<until)continue;
     try{
-     var current=Build(p,source,(int)u.Gender!=0);
+     var current=Build(p,source,female);
      live[m]=current;
      try{Refresh(m,old,current);}catch{Remove(m);throw;}
      notices.Remove(id);retry.Remove(id);
@@ -534,58 +702,110 @@ namespace CassiaWalkDirect {
     }
    }
    foreach(var m in live.Keys.ToArray())if(!m||!present.Contains(m))Remove(m);
+   if(migrated)settings.Save(entry);
   }
   static int filter;
+  static string openPicker;
   static readonly string[] filters={"Party","All companions"};
-  const float OptionWidth=118f;
+  const float CategoryWidth=155f;
+  const float ButtonWidth=76f;
   static readonly (Style Value,string Label)[] styleOptions={
-   (Style.Default,"Default"),
    (Style.Aeldari,"Aeldari"),
    (Style.Argenta,"Argenta"),
-   (Style.BladeDancer,"Blade Dancer"),
+   (Style.BladeDancerFemale,"Blade Dancer (female)"),
+   (Style.BladeDancerMale,"Blade Dancer (male)"),
    (Style.Cassia,"Cassia"),
-   (Style.Basic,"Human")
+   (Style.Corrupted,"Corrupted Human"),
+   (Style.Harlequin,"Harlequin"),
+   (Style.Basic,"Human"),
+   (Style.HumanFemale,"Human (female)"),
+   (Style.HumanMale,"Human (male)"),
+   (Style.Mutant,"Mutant Human"),
+   (Style.MutantFemale,"Mutant Human (female)"),
+   (Style.MutantMale,"Mutant Human (male)"),
+   (Style.Pasqal,"Pasqal"),
+   (Style.SpaceMarine,"Space Marine"),
+   (Style.Stella,"Stella")
   };
-  static Style Row(string title,Style value,int mask){
+  static readonly (bool Value,string Label)[] fixedSpeedOptions={(true,"Fixed (7 m/s)")};
+
+  static int Choices(params Style[] styles){
+   int mask=0;
+   foreach(var style in styles)mask|=1<<(int)style;
+   return mask;
+  }
+  static readonly int walkChoices=Choices(Style.Basic,Style.Cassia,Style.Aeldari,Style.Argenta,
+   Style.Pasqal,Style.Corrupted,Style.SpaceMarine);
+  static readonly int runChoices=walkChoices|Choices(Style.Mutant);
+  static readonly int standingChoices=(walkChoices&~Choices(Style.Basic))|
+   Choices(Style.HumanMale,Style.HumanFemale,Style.MutantMale,Style.MutantFemale);
+  static readonly int timedChoices=Choices(Style.Basic,Style.Cassia,Style.BladeDancerFemale,Style.Aeldari,
+   Style.Argenta,Style.Stella,Style.MutantMale,Style.MutantFemale,Style.SpaceMarine);
+  static readonly int combatChoices=Choices(Style.HumanMale,Style.HumanFemale,Style.BladeDancerMale,Style.BladeDancerFemale,Style.Aeldari,
+   Style.Pasqal,Style.SpaceMarine,Style.Harlequin);
+
+  static Style StyleRow(string title,Style value,int mask){
+   return OverrideRow(title,value,Style.Default,
+    styleOptions.Where(option=>(mask&(1<<(int)option.Value))!=0));
+  }
+  static T OverrideRow<T>(string title,T value,T defaultValue,IEnumerable<(T Value,string Label)> options){
+   var comparer=EqualityComparer<T>.Default;
+   bool hasOverride=!comparer.Equals(value,defaultValue);
    GUILayout.BeginHorizontal();
-   GUILayout.Label(title,GUILayout.Width(155));
-   foreach(var option in styleOptions){
-    if((mask&(1<<(int)option.Value))==0)continue;
-    if(GUILayout.Toggle(value==option.Value,option.Label,"Button",GUILayout.Width(OptionWidth)))
-     value=option.Value;
+   GUILayout.Label(title,GUILayout.Width(CategoryWidth));
+   if(hasOverride){
+    string label=options.FirstOrDefault(option=>comparer.Equals(option.Value,value)).Label;
+    GUILayout.Label(label??value.ToString(),GUILayout.ExpandWidth(false));
+    if(GUILayout.Button("Remove",GUILayout.Width(ButtonWidth))){
+     value=defaultValue;
+     openPicker=null;
+    }
+   }else if(GUILayout.Button(openPicker==title?"Cancel":"Add",GUILayout.Width(ButtonWidth))){
+    openPicker=openPicker==title?null:title;
    }
    GUILayout.EndHorizontal();
+
+   if(!hasOverride && openPicker==title){
+    foreach(var option in options){
+     GUILayout.BeginHorizontal();
+     GUILayout.Space(CategoryWidth);
+     GUILayout.Label(option.Label,GUILayout.Width(190));
+     bool add=GUILayout.Button("Add",GUILayout.Width(ButtonWidth));
+     GUILayout.EndHorizontal();
+     if(add){
+      value=option.Value;
+      openPicker=null;
+     }
+    }
+   }
    return value;
-  }
-  static bool RunSpeedRow(bool useFixedSpeed){
-   GUILayout.BeginHorizontal();
-   GUILayout.Label("Run speed",GUILayout.Width(155));
-   if(GUILayout.Toggle(!useFixedSpeed,"Default","Button",GUILayout.Width(OptionWidth)))useFixedSpeed=false;
-   if(GUILayout.Toggle(useFixedSpeed,"Fixed","Button",GUILayout.Width(OptionWidth)))useFixedSpeed=true;
-   GUILayout.EndHorizontal();
-   return useFixedSpeed;
   }
 
   static void Draw(UnityModManager.ModEntry mod){
    if(roster.Count==0){GUILayout.Label("Load a game to choose a character.");return;}
-   filter=GUILayout.SelectionGrid(filter,filters,2,GUILayout.Width(340));
+   int nextFilter=GUILayout.SelectionGrid(filter,filters,2,GUILayout.Width(340));
+   if(nextFilter!=filter)openPicker=null;
+   filter=nextFilter;
    var list=filter==0?party:roster;
    if(list.Count==0)return;
    int index=Math.Max(0,list.FindIndex(x=>x.UniqueId==selected));
    string[] names=list.Select(x=>x.CharacterName).ToArray();
    int pick=GUILayout.SelectionGrid(index,names,Math.Min(5,names.Length));
    if(pick<0||pick>=list.Count)return;
-   var unit=list[pick];selected=unit.UniqueId;
+   var unit=list[pick];
+   if(selected!=unit.UniqueId)openPicker=null;
+   selected=unit.UniqueId;
    var p=settings.Find(campaign,selected,unit==roster[0],true);
+   bool migrated=p.MigrateChoices((int)unit.Gender!=0);
    int before=p.Code();
    GUILayout.Space(10);
    string notice;if(notices.TryGetValue(selected,out notice))GUILayout.Label(notice);
-   p.Walk=Row("Walk",p.Walk,55);
-   p.Run=Row("Run",p.Run,55);
-   p.StandardRunSpeed=RunSpeedRow(p.StandardRunSpeed);
-   p.Standing=Row("Standing idle",p.Standing,55);
-   p.Timed=Row("Timed Idles",p.Timed,31);
-   p.Combat=Row("Combat",p.Combat,27);
-   if(before!=p.Code()){settings.Save(mod);retry.Remove(selected);next=0;}
+   p.Walk=StyleRow("Walk",p.Walk,walkChoices);
+   p.Run=StyleRow("Run",p.Run,runChoices);
+   p.StandardRunSpeed=OverrideRow("Run speed",p.StandardRunSpeed,false,fixedSpeedOptions);
+   p.Standing=StyleRow("Standing idle",p.Standing,standingChoices);
+   p.Timed=StyleRow("Timed Idles",p.Timed,timedChoices);
+   p.Combat=StyleRow("Combat",p.Combat,combatChoices);
+   if(migrated||before!=p.Code()){settings.Save(mod);retry.Remove(selected);next=0;}
   }
  } }

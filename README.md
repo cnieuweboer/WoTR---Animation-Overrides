@@ -1,29 +1,34 @@
 # Animation Overrides
 
-A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.3.1 was built for game version 1.7.0.2260.
+A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.6.1 was built for game version 1.7.0.2260.
 
 Choose animations separately for each character and campaign. Open **Ctrl+F10**, select **Animation Overrides**, then choose a character.
 
 | Category | Available choices |
 | --- | --- |
-| Walk, run and standing idle | Default, Aeldari, Argenta, Cassia, Human |
-| Run speed | Default, Fixed |
-| Timed Idles | Default, Aeldari, Blade Dancer, Cassia, Human |
-| Combat | Default, Aeldari, Blade Dancer, Human |
+| Walk | Aeldari, Argenta, Cassia, Corrupted Human, Human, Pasqal, Space Marine |
+| Run | Walk choices plus Mutant Human |
+| Standing idle | Aeldari, Argenta, Cassia, Corrupted Human, Human (female), Human (male), Mutant Human (female), Mutant Human (male), Pasqal, Space Marine |
+| Run speed | Fixed |
+| Timed Idles | Aeldari, Argenta, Blade Dancer (female), Cassia, Human, Mutant Human (female), Mutant Human (male), Space Marine, Stella |
+| Combat | Aeldari, Blade Dancer (female), Blade Dancer (male), Harlequin, Human (female), Human (male), Pasqal (reload), Space Marine |
 
-Aeldari combat automatically switches to Human while either hand uses a
+Aeldari, Harlequin and Space Marine combat automatically switch to Human while either hand uses a
 one-handed or two-handed hammer animation style. Switching away restores
 Aeldari combat. Your selected style stays saved.
 
-Blade Dancer and Aeldari combat use standard human attack animations for
+Harlequin attacks fall back to Aeldari, then Human when the requested
+attack is missing. Hammer loadouts still use the full Human combat set.
+
+Blade Dancer, Aeldari, Harlequin and Space Marine combat use standard human attack animations for
 Zealous Throw and Shattering, including their dual-wield variants.
 
-Run speed is saved per character. Default follows the selected run, including
-the native run when the Run row is set to Default. Fixed sets steady noncombat
+Run speed is saved per character. With no speed override, it follows the selected run, including
+the native run when no run override is selected. Fixed sets steady noncombat
 running to 7 m/s. Walking, sprinting, combat, starts and stops are unchanged.
 The animation plays at its original rate, so foot sliding is possible.
 
-Default leaves that category under game control. Human explicitly selects standard human animations. Aeldari uses the shared Yrliet and Marazhai set. No source companion needs to be recruited. Poses can vary with character proportions.
+Choose Add on a category to see its available overrides. Choose Remove to restore the game default. Human explicitly selects standard human animations. Aeldari uses the shared Yrliet and Marazhai set. No source companion needs to be recruited. Poses can vary with character proportions.
 
 ## Install
 
