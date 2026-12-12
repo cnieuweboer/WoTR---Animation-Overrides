@@ -1,4 +1,4 @@
-Animation Overrides 2.6.1
+Animation Overrides 2.6.2
 Warhammer 40,000 Rogue Trader 1.7.0.2260
 
 Install the ZIP with ModFinder RT while the game is closed. For manual
@@ -26,7 +26,7 @@ running to 7 m/s. Walking, sprinting, combat, starts and stops are unchanged.
 The animation plays at its original rate, so foot sliding is possible.
 
 Choose Add on a category to see its available overrides. Choose Remove to restore the game default. Human selects the standard human animations.
-Upgrades use the previous Cassia choices as the initial Rogue Trader settings.
+Existing character profiles are preserved. If upgrading from a version with only global Cassia settings, select your overrides once per campaign.
 
 Argenta is available for walk, run and standing idle without recruiting her.
 Her native run speed is 6 m/s.

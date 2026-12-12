@@ -48,21 +48,12 @@ namespace CassiaWalkDirect {
  }
 
  public sealed class Settings:UnityModManager.ModSettings {
-  // Earlier versions stored global Rogue Trader preferences. Use those as
-  // the initial choices for the protagonist only. Explicit Default rows persist.
-  public bool UseCassiaWalk,UseCassiaRun,UseCassiaIdle,UseCassiaVariants;
   public List<Profile> Profiles=new List<Profile>();
   public override void Save(UnityModManager.ModEntry e){Save(this,e);}
-  public Profile Find(string campaign,string id,bool leader,bool create){
+  public Profile Find(string campaign,string id,bool create){
    foreach(var p in Profiles)if(p.Campaign==campaign&&p.Unit==id)return p;
-   if(!create && !(leader&&(UseCassiaWalk||UseCassiaRun||UseCassiaIdle||UseCassiaVariants)))return null;
+   if(!create)return null;
    var q=new Profile{Campaign=campaign,Unit=id};
-   if(leader){
-    if(UseCassiaWalk)q.Walk=Style.Cassia;
-    if(UseCassiaRun)q.Run=Style.Cassia;
-    if(UseCassiaIdle)q.Standing=Style.Cassia;
-    if(UseCassiaVariants)q.Timed=Style.Cassia;
-   }
    Profiles.Add(q);return q;
   }
  }
@@ -672,7 +663,7 @@ namespace CassiaWalkDirect {
     var id=u.UniqueId;var view=u.View;var m=view?view.AnimationManager:null;
     if(!m||m.IsInDollRoom){notices[id]="Will apply when this character is loaded.";continue;}
     present.Add(m);
-    var p=enabled?settings.Find(campaign,id,u==main,false):null;
+    var p=enabled?settings.Find(campaign,id,false):null;
     bool female=(int)u.Gender!=0;
     if(p!=null)migrated|=p.MigrateChoices(female);
     int code=p==null?0:p.Code();
@@ -795,7 +786,7 @@ namespace CassiaWalkDirect {
    var unit=list[pick];
    if(selected!=unit.UniqueId)openPicker=null;
    selected=unit.UniqueId;
-   var p=settings.Find(campaign,selected,unit==roster[0],true);
+   var p=settings.Find(campaign,selected,true);
    bool migrated=p.MigrateChoices((int)unit.Gender!=0);
    int before=p.Code();
    GUILayout.Space(10);
@@ -809,3 +800,17 @@ namespace CassiaWalkDirect {
    if(migrated||before!=p.Code()){settings.Save(mod);retry.Remove(selected);next=0;}
   }
  } }
+
+
+
+
+
+
+
+
+
+
+
+
+
+

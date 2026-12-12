@@ -1,6 +1,6 @@
 # Animation Overrides
 
-A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.6.1 was built for game version 1.7.0.2260.
+A Unity Mod Manager mod for **Warhammer 40,000 Rogue Trader**. Version 2.6.2 was built for game version 1.7.0.2260.
 
 Choose animations separately for each character and campaign. Open **Ctrl+F10**, select **Animation Overrides**, then choose a character.
 

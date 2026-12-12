@@ -13,16 +13,18 @@ class Test{
  var t=typeof(CassiaWalkDirect.Main);
  var ser=new System.Xml.Serialization.XmlSerializer(typeof(CassiaWalkDirect.Settings));
  var s=(CassiaWalkDirect.Settings)ser.Deserialize(new StringReader("<Settings><UseCassiaWalk>true</UseCassiaWalk><UseCassiaRun>true</UseCassiaRun><UseCassiaIdle>true</UseCassiaIdle><UseCassiaVariants>true</UseCassiaVariants></Settings>"));
- var hero=s.Find("campaign","hero",true,false);
- if(hero==null||hero.Code()!=67650)throw new Exception("old preferences");
- if(s.Find("campaign","other",false,false)!=null)throw new Exception("leak");
- var other=s.Find("campaign","other",false,true);other.Standing=CassiaWalkDirect.Style.Argenta;other.StandardRunSpeed=true;other.Combat=CassiaWalkDirect.Style.BladeDancer;
- var separate=s.Find("other campaign","other",false,true);
+ if(s.Find("campaign","hero",false)!=null||s.Profiles.Count!=0)throw new Exception("legacy flags created a profile");
+ var hero=s.Find("campaign","hero",true);
+ if(hero.Code()!=0)throw new Exception("legacy flags applied to new profile");
+ hero.Walk=hero.Run=hero.Standing=hero.Timed=CassiaWalkDirect.Style.Cassia;
+ hero.StandardRunSpeed=true;
+ if(s.Find("campaign","temporary",false)!=null||s.Find("campaign","temporary",true).Code()!=0)throw new Exception("temporary protagonist inherited overrides");
+ var other=s.Find("campaign","other",true);other.Standing=CassiaWalkDirect.Style.Argenta;other.StandardRunSpeed=true;other.Combat=CassiaWalkDirect.Style.BladeDancer;
+ var separate=s.Find("other campaign","other",true);
  if(separate.Code()!=0)throw new Exception("campaign leak");
- hero.Walk=hero.Run=hero.Standing=hero.Timed=CassiaWalkDirect.Style.Default;
  var stream=new MemoryStream();ser.Serialize(stream,s);stream.Position=0;
  var x=(CassiaWalkDirect.Settings)ser.Deserialize(stream);
- if(x.Find("campaign","hero",true,false).Code()!=0||x.Find("campaign","other",false,false).Code()!=36705280)throw new Exception("roundtrip");
+ if(x.Find("campaign","hero",false).Code()!=(67650|(1<<25))||x.Find("campaign","temporary",false).Code()!=0||x.Find("campaign","other",false).Code()!=36705280)throw new Exception("roundtrip");
  foreach(bool female in new[]{false,true}){
   var old=new CassiaWalkDirect.Profile{
    Walk=CassiaWalkDirect.Style.Basic,
@@ -48,7 +50,7 @@ class Test{
   p.StandardRunSpeed=true;
   if(!codes.Add(p.Code()))throw new Exception("speed collision");
  }
- Console.WriteLine("Legacy migration, per-character isolation, campaign isolation, explicit Default persistence and "+codes.Count+" distinct profile combinations passed.");
+ Console.WriteLine("Ignored global Cassia flags, per-profile migration, per-character isolation, campaign isolation, explicit Default persistence and "+codes.Count+" distinct profile combinations passed.");
  var h=new Harmony("offline.check");
  var movement=AccessTools.DeclaredMethod(typeof(Human),"GetMovementSpeed");
  h.Patch(movement,transpiler:new HarmonyMethod(t,"InjectSpeed"));
@@ -125,3 +127,12 @@ class Test{
  }
  Console.WriteLine("All Harmony hooks installed in offline process.");
  }}
+
+
+
+
+
+
+
+
+
